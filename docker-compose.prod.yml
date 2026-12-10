@@ -1,0 +1,58 @@
+services:
+  r-worker:
+    build:
+      context: ./r-worker
+      dockerfile: Dockerfile
+    image: quantr-r-worker:latest
+    profiles: ["worker-build"]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quantr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantr_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-quantr_studio}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quantr} -d ${POSTGRES_DB:-quantr_studio}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://quantr:quantr_secret@db:5432/quantr_studio}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      QUANTR_R_WORKER_IMAGE: ${QUANTR_R_WORKER_IMAGE:-quantr-r-worker:latest}
+      QUANTR_R_TIMEOUT_SEC: ${QUANTR_R_TIMEOUT_SEC:-30}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pg_data:

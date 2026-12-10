@@ -1,0 +1,36 @@
+services:
+  r-worker:
+    build:
+      context: ./r-worker
+      dockerfile: Dockerfile
+    image: quantr-r-worker:latest
+    profiles: ["worker-build"]
+
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - QUANTR_R_WORKER_IMAGE=quantr-r-worker:latest
+      - QUANTR_R_TIMEOUT_SEC=30
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/quantr_studio.db}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - quantr_data:/app/data
+
+  frontend:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    ports:
+      - "5173:5173"
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    depends_on:
+      - backend
+
+volumes:
+  quantr_data:
