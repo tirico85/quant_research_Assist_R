@@ -67,23 +67,41 @@ def test_health() -> None:
 
 def test_profile_xlsx() -> None:
     buf = io.BytesIO()
+    second_df = pd.DataFrame({"sub_id": ["S1", "S2"], "score": [88, 92]})
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         _sample_df().to_excel(writer, sheet_name="TrialData", index=False)
-    buf.seek(0)
+        second_df.to_excel(writer, sheet_name="FollowUp", index=False)
+    raw_xlsx = buf.getvalue()
 
     resp = client.post(
         "/api/datasets/profile",
-        files={"file": ("hypertension.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        files={"file": ("hypertension.xlsx", raw_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["format"] == "xlsx"
     assert data["row_count"] == 20
-    assert data["sheet_names"] == ["TrialData"]
+    assert data["sheet_names"] == ["TrialData", "FollowUp"]
+    assert data["selected_sheet"] == "TrialData"
     var_names = [v["name"] for v in data["variables"]]
     assert "followup_sbp" in var_names
     bmi_var = next(v for v in data["variables"] if v["name"] == "bmi")
     assert bmi_var["missing_pct"] == 10.0
+
+    # Switch to second tab and verify generated R code targets that exact sheet
+    resp2 = client.post(
+        "/api/datasets/profile",
+        data={"sheet_name": "FollowUp"},
+        files={"file": ("hypertension.xlsx", raw_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert resp2.status_code == 200, resp2.text
+    data2 = resp2.json()
+    assert data2["selected_sheet"] == "FollowUp"
+    assert [v["name"] for v in data2["variables"]] == ["sub_id", "score"]
+
+    code_resp = client.post("/api/code/generate", json={"dataset": data2})
+    assert code_resp.status_code == 200
+    assert 'readxl::read_excel("hypertension.xlsx", sheet = "FollowUp")' in code_resp.json()["management_r"]
 
 
 def test_profile_spss_sav_with_labels() -> None:

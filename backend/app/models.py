@@ -49,6 +49,7 @@ class DatasetProfile(BaseModel):
     variables: list[VariableProfile]
     preview_rows: list[dict[str, Any]] = Field(default_factory=list)
     sheet_names: list[str] = Field(default_factory=list)
+    selected_sheet: str = ""
     warnings: list[str] = Field(default_factory=list)
 
 

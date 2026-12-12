@@ -189,6 +189,13 @@ def generate_r_suite(req: GenerateCodeRequest) -> GenerateCodeResponse:
     # MODULE 1: DATABASE MANAGEMENT
     # -------------------------------------------------------------------------
     imp_pkg, imp_call = FORMAT_IMPORTERS.get(ds.format, FORMAT_IMPORTERS["csv"])
+    file_arg = ds.file_name or "dataset.csv"
+    if ds.format in {"xlsx", "xls"} and ds.selected_sheet:
+        safe_sheet = ds.selected_sheet.replace('"', '\\"')
+        rendered_import = f'readxl::read_excel("{file_arg}", sheet = "{safe_sheet}")'
+    else:
+        rendered_import = imp_call.format(file=file_arg)
+
     m1_pkgs = ["tidyverse", "janitor", "naniar"]
     if imp_pkg != "base" and imp_pkg not in m1_pkgs:
         m1_pkgs.append(imp_pkg)
@@ -208,7 +215,7 @@ def generate_r_suite(req: GenerateCodeRequest) -> GenerateCodeResponse:
         "set.seed(2026)",
         "",
         f"# 1.1 Import dataset ({ds.format.upper()})",
-        f'raw_df <- {imp_call.format(file=ds.file_name or "dataset.csv")}',
+        f"raw_df <- {rendered_import}",
         "glimpse(raw_df)",
         "naniar::miss_var_summary(raw_df)",
         "",

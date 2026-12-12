@@ -513,9 +513,12 @@ export default function App() {
 
           {dataset?.sheet_names?.length > 1 && (
             <div className="field" style={{ marginTop: 14, maxWidth: 280 }}>
-              <label htmlFor="sheet-select">Excel Worksheet</label>
+              <label htmlFor="sheet-select">
+                Excel Worksheet ({dataset.sheet_names.length} tabs detected)
+              </label>
               <select
                 id="sheet-select"
+                value={dataset.selected_sheet || dataset.sheet_names[0]}
                 onChange={(e) => uploadDataset(rawFile, e.target.value)}
               >
                 {dataset.sheet_names.map((s) => (

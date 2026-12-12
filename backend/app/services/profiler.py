@@ -144,6 +144,7 @@ def parse_and_profile_dataset(
     fmt = detect_format(file_name)
     warnings: list[str] = []
     sheet_names: list[str] = []
+    selected_sheet: str = ""
     column_labels: dict[str, str] = {}
     variable_value_labels: dict[str, dict[str, str]] = {}
 
@@ -158,6 +159,7 @@ def parse_and_profile_dataset(
         excel = pd.ExcelFile(io.BytesIO(file_bytes))
         sheet_names = [str(s) for s in excel.sheet_names]
         target_sheet = sheet_name if sheet_name in sheet_names else sheet_names[0]
+        selected_sheet = target_sheet
         df = pd.read_excel(excel, sheet_name=target_sheet)
     elif fmt in {"sav", "dta", "sas7bdat", "xpt"}:
         suffix = f".{fmt}"
@@ -245,5 +247,6 @@ def parse_and_profile_dataset(
         variables=variables,
         preview_rows=preview_rows,
         sheet_names=sheet_names,
+        selected_sheet=selected_sheet,
         warnings=warnings,
     )
