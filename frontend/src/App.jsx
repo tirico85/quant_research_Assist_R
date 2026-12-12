@@ -36,6 +36,7 @@ export default function App() {
 
   const [dataset, setDataset] = useState(null);
   const [rawFile, setRawFile] = useState(null);
+  const [selectedSheet, setSelectedSheet] = useState("");
   const [objectives, setObjectives] = useState({ general: "", specific: [""] });
   const [protocol, setProtocol] = useState({
     file_name: "",
@@ -245,20 +246,36 @@ export default function App() {
   }
 
   async function uploadDataset(file, sheetName = null) {
-    if (!file) return;
+    if (!file) {
+      if (sheetName) {
+        setError("Re-upload the Excel file to switch to another worksheet.");
+      }
+      return;
+    }
     setLoading(true);
     setError("");
     setNotice("");
+    if (sheetName) setSelectedSheet(sheetName);
     try {
+      // Keep a stable in-memory copy so switching worksheets re-uploads reliably across browsers
+      const buffer = await file.arrayBuffer();
+      const stableFile = new File([buffer], file.name, {
+        type: file.type || "application/octet-stream",
+      });
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", stableFile);
       if (sheetName) form.append("sheet_name", sheetName);
       const res = await fetch("/api/datasets/profile", { method: "POST", body: form });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to profile dataset");
-      setRawFile(file);
-      setDataset(data);
-      setNotice(`Profiled ${data.file_name}: ${data.row_count} rows × ${data.column_count} columns.`);
+      const activeSheet = data.selected_sheet || sheetName || data.sheet_names?.[0] || "";
+      setRawFile(stableFile);
+      setDataset({ ...data, selected_sheet: activeSheet });
+      setSelectedSheet(activeSheet);
+      const sheetSuffix = activeSheet ? ` [${activeSheet}]` : "";
+      setNotice(
+        `Profiled ${data.file_name}${sheetSuffix}: ${data.row_count} rows × ${data.column_count} columns.`
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -500,7 +517,11 @@ export default function App() {
               type="file"
               accept=".csv,.tsv,.txt,.xlsx,.xls,.sav,.dta,.sas7bdat,.xpt,.parquet,.json"
               style={{ display: "none" }}
-              onChange={(e) => uploadDataset(e.target.files?.[0])}
+              onChange={(e) => {
+                const picked = e.target.files?.[0];
+                e.target.value = "";
+                uploadDataset(picked);
+              }}
             />
             <strong>
               {loading
@@ -512,13 +533,15 @@ export default function App() {
           </label>
 
           {dataset?.sheet_names?.length > 1 && (
-            <div className="field" style={{ marginTop: 14, maxWidth: 280 }}>
+            <div className="field" style={{ marginTop: 14, maxWidth: 320 }}>
               <label htmlFor="sheet-select">
                 Excel Worksheet ({dataset.sheet_names.length} tabs detected)
+                {loading ? " — loading tab..." : ""}
               </label>
               <select
                 id="sheet-select"
-                value={dataset.selected_sheet || dataset.sheet_names[0]}
+                disabled={loading}
+                value={selectedSheet || dataset.selected_sheet || dataset.sheet_names[0]}
                 onChange={(e) => uploadDataset(rawFile, e.target.value)}
               >
                 {dataset.sheet_names.map((s) => (
@@ -527,6 +550,11 @@ export default function App() {
                   </option>
                 ))}
               </select>
+              {!rawFile && (
+                <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+                  Loaded from saved study — re-upload the Excel file above to switch tabs.
+                </span>
+              )}
             </div>
           )}
 
