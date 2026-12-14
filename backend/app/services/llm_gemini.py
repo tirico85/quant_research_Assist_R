@@ -19,26 +19,49 @@ from app.models import (
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+BASE_ALLOWED_MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"]
 
 
 def get_gemini_api_key() -> str:
     return (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
 
+def get_available_models() -> list[str]:
+    default_m = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or "gemini-2.5-flash"
+    models = list(BASE_ALLOWED_MODELS)
+    if default_m not in models:
+        models.insert(0, default_m)
+    return models
+
+
+def resolve_gemini_model(requested: str | None = None) -> str:
+    default_m = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or "gemini-2.5-flash"
+    if not requested or not requested.strip():
+        return default_m
+    choice = requested.strip()
+    allowed = get_available_models()
+    if choice not in allowed:
+        raise ValueError(f"Unsupported Gemini model '{choice}'. Allowed: {', '.join(allowed)}")
+    return choice
+
+
 def get_llm_status() -> LLMStatus:
     key = get_gemini_api_key()
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    model = resolve_gemini_model(None)
+    available = get_available_models()
     if key:
         return LLMStatus(
             provider="gemini",
             configured=True,
             model=model,
+            available_models=available,
             message=f"Connected to Gemini ({model}).",
         )
     return LLMStatus(
         provider="gemini",
         configured=False,
         model=model,
+        available_models=available,
         message="GEMINI_API_KEY is not set. Using deterministic fallback until connected.",
     )
 
@@ -76,14 +99,15 @@ def _call_gemini(
     prompt: str,
     system_instruction: str,
     response_mime_type: str = "text/plain",
-    timeout_sec: float = 45.0,
+    timeout_sec: float = 60.0,
+    model: str | None = None,
 ) -> str:
     api_key = get_gemini_api_key()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
 
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
-    url = f"{GEMINI_API_BASE}/models/{model}:generateContent"
+    chosen_model = resolve_gemini_model(model)
+    url = f"{GEMINI_API_BASE}/models/{chosen_model}:generateContent"
 
     payload: dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": system_instruction}]},
@@ -117,7 +141,9 @@ def _call_gemini(
     return text
 
 
-def generate_gemini_follow_up_questions(req: FollowUpRequest) -> FollowUpResponse:
+def generate_gemini_follow_up_questions(
+    req: FollowUpRequest, model: str | None = None
+) -> FollowUpResponse:
     system_prompt = (
         "You are a senior biostatistician and quantitative research methodologist. "
         "Given a dataset schema profile (never raw patient rows), research objectives, and optional study protocol, "
@@ -140,6 +166,7 @@ def generate_gemini_follow_up_questions(req: FollowUpRequest) -> FollowUpRespons
         prompt=json.dumps(user_payload, indent=2),
         system_instruction=system_prompt,
         response_mime_type="application/json",
+        model=model or req.model,
     )
     parsed = json.loads(_strip_code_fences(raw))
     questions = [FollowUpQuestion(**q) for q in parsed.get("questions", [])]
@@ -153,7 +180,9 @@ def refine_r_script_with_gemini(
     dataset: DatasetProfile,
     objectives: ObjectivesInput | None = None,
     protocol: ProtocolInput | None = None,
-) -> tuple[str, str]:
+    model: str | None = None,
+) -> tuple[str, str, str]:
+    chosen_model = resolve_gemini_model(model)
     system_prompt = (
         "You are an expert R programmer and biostatistician. "
         "Modify the provided R script strictly according to the researcher's instruction while preserving "
@@ -171,11 +200,12 @@ def refine_r_script_with_gemini(
         prompt=json.dumps(user_payload, indent=2),
         system_instruction=system_prompt,
         response_mime_type="application/json",
+        model=chosen_model,
     )
     parsed = json.loads(_strip_code_fences(raw))
     updated = _strip_code_fences(str(parsed.get("updated_script") or script))
     explanation = str(parsed.get("explanation") or "Updated R script using Gemini.")
-    return updated, explanation
+    return updated, explanation, chosen_model
 
 
 def autofix_r_script_with_gemini(
@@ -183,7 +213,9 @@ def autofix_r_script_with_gemini(
     stderr: str,
     error_summary: str,
     dataset: DatasetProfile,
-) -> tuple[str, str]:
+    model: str | None = None,
+) -> tuple[str, str, str]:
+    chosen_model = resolve_gemini_model(model)
     system_prompt = (
         "You are an expert R debugging assistant. "
         "Given a failing R script, the sandboxed R error output, and the dataset profile, "
@@ -200,8 +232,9 @@ def autofix_r_script_with_gemini(
         prompt=json.dumps(user_payload, indent=2),
         system_instruction=system_prompt,
         response_mime_type="application/json",
+        model=chosen_model,
     )
     parsed = json.loads(_strip_code_fences(raw))
     fixed = _strip_code_fences(str(parsed.get("fixed_script") or script))
     diagnosis = str(parsed.get("diagnosis") or "Applied automated fix using Gemini.")
-    return fixed, diagnosis
+    return fixed, diagnosis, chosen_model

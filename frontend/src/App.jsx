@@ -68,6 +68,7 @@ export default function App() {
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
   const [llmStatus, setLlmStatus] = useState(null);
+  const [selectedModel, setSelectedModel] = useState("gemini-2.5-flash");
   const [refinePrompt, setRefinePrompt] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
 
@@ -86,7 +87,12 @@ export default function App() {
   useEffect(() => {
     fetch("/api/llm/status")
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d) setLlmStatus(d); })
+      .then((d) => {
+        if (d) {
+          setLlmStatus(d);
+          if (d.model) setSelectedModel(d.model);
+        }
+      })
       .catch(() => {});
     refreshStudies();
   }, []);
@@ -204,6 +210,7 @@ export default function App() {
           dataset,
           objectives,
           protocol,
+          model: selectedModel,
         }),
       });
       const data = await res.json();
@@ -231,6 +238,7 @@ export default function App() {
           stderr: verifyResult.stderr,
           error_summary: verifyResult.error_summary,
           dataset,
+          model: selectedModel,
         }),
       });
       const data = await res.json();
@@ -322,7 +330,7 @@ export default function App() {
       const res = await fetch("/api/questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dataset, objectives, protocol }),
+        body: JSON.stringify({ dataset, objectives, protocol, model: selectedModel }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to generate questions");
@@ -406,20 +414,42 @@ export default function App() {
             QuantR Studio <span className="badge">FastAPI + React</span>
             {llmStatus && (
               <span className="badge">
-                {llmStatus.configured ? `Gemini: ${llmStatus.model}` : "Gemini: offline"}
+                {llmStatus.configured ? "Gemini: connected" : "Gemini: offline"}
               </span>
             )}
           </h1>
           <p>Multi-format quantitative research profiler &amp; reproducible R code generator</p>
         </div>
-        {dataset && (
-          <div className="row-inline">
-            <span className="chip">{dataset.file_name}</span>
-            <span className="chip">
-              {dataset.row_count} rows × {dataset.column_count} cols
-            </span>
-          </div>
-        )}
+        <div className="row-inline">
+          <select
+            id="gemini-model-select"
+            aria-label="Gemini model"
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            style={{ width: "auto", minWidth: 210 }}
+          >
+            {(llmStatus?.available_models?.length
+              ? llmStatus.available_models
+              : ["gemini-2.5-flash", "gemini-2.5-pro"]
+            ).map((m) => (
+              <option key={m} value={m}>
+                {m === "gemini-2.5-flash"
+                  ? "Gemini 2.5 Flash (Fast)"
+                  : m === "gemini-2.5-pro"
+                  ? "Gemini 2.5 Pro (Complex)"
+                  : m}
+              </option>
+            ))}
+          </select>
+          {dataset && (
+            <>
+              <span className="chip">{dataset.file_name}</span>
+              <span className="chip">
+                {dataset.row_count} rows × {dataset.column_count} cols
+              </span>
+            </>
+          )}
+        </div>
       </header>
 
       <section className="banner" aria-label="Saved studies toolbar" style={{ flexWrap: "wrap" }}>
@@ -1020,7 +1050,7 @@ export default function App() {
                 value={refinePrompt}
                 placeholder={
                   llmStatus?.configured
-                    ? `Ask Gemini (${llmStatus.model}) to refine the active R script (e.g., "stratify Table 1 by sex" or "add propensity score matching")...`
+                    ? `Ask Gemini (${selectedModel}) to refine the active R script (e.g., "stratify Table 1 by sex" or "add propensity score matching")...`
                     : "Connect GEMINI_API_KEY to refine R code with natural language..."
                 }
                 onChange={(e) => setRefinePrompt(e.target.value)}

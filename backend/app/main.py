@@ -107,7 +107,7 @@ async def extract_protocol(file: UploadFile = File(...)) -> ProtocolExtract:
 def get_follow_up_questions(payload: FollowUpRequest) -> FollowUpResponse:
     if get_gemini_api_key():
         try:
-            return generate_gemini_follow_up_questions(payload)
+            return generate_gemini_follow_up_questions(payload, model=payload.model)
         except Exception:
             pass
     return build_follow_up_questions(payload)
@@ -126,18 +126,21 @@ def refine_code(payload: RefineCodeRequest) -> RefineCodeResponse:
     if not status.configured:
         raise HTTPException(status_code=503, detail=status.message)
     try:
-        updated, explanation = refine_r_script_with_gemini(
+        updated, explanation, used_model = refine_r_script_with_gemini(
             script=payload.script,
             instruction=payload.instruction,
             dataset=payload.dataset,
             objectives=payload.objectives,
             protocol=payload.protocol,
+            model=payload.model,
         )
         return RefineCodeResponse(
             updated_script=updated,
             explanation=explanation,
-            model=status.model,
+            model=used_model,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gemini refinement failed: {exc}") from exc
 
@@ -148,17 +151,20 @@ def autofix_code(payload: AutoFixRequest) -> AutoFixResponse:
     if not status.configured:
         raise HTTPException(status_code=503, detail=status.message)
     try:
-        fixed, diagnosis = autofix_r_script_with_gemini(
+        fixed, diagnosis, used_model = autofix_r_script_with_gemini(
             script=payload.script,
             stderr=payload.stderr,
             error_summary=payload.error_summary,
             dataset=payload.dataset,
+            model=payload.model,
         )
         return AutoFixResponse(
             fixed_script=fixed,
             diagnosis=diagnosis,
-            model=status.model,
+            model=used_model,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gemini auto-fix failed: {exc}") from exc
 

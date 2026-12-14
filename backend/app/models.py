@@ -113,6 +113,7 @@ class FollowUpRequest(BaseModel):
     dataset: DatasetProfile
     objectives: ObjectivesInput = Field(default_factory=ObjectivesInput)
     protocol: ProtocolInput = Field(default_factory=ProtocolInput)
+    model: str | None = None
 
 
 class FollowUpResponse(BaseModel):
@@ -177,6 +178,7 @@ class LLMStatus(BaseModel):
     provider: str = "gemini"
     configured: bool
     model: str
+    available_models: list[str] = Field(default_factory=lambda: ["gemini-2.5-flash", "gemini-2.5-pro"])
     message: str
 
 
@@ -186,6 +188,7 @@ class RefineCodeRequest(BaseModel):
     dataset: DatasetProfile
     objectives: ObjectivesInput = Field(default_factory=ObjectivesInput)
     protocol: ProtocolInput = Field(default_factory=ProtocolInput)
+    model: str | None = None
 
 
 class RefineCodeResponse(BaseModel):
@@ -199,6 +202,7 @@ class AutoFixRequest(BaseModel):
     stderr: str = ""
     error_summary: str = ""
     dataset: DatasetProfile
+    model: str | None = None
 
 
 class AutoFixResponse(BaseModel):

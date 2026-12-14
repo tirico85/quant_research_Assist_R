@@ -329,6 +329,8 @@ def test_gemini_status_refine_and_autofix_mocked() -> None:
     with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=False):
         st2 = client.get("/api/llm/status").json()
         assert st2["configured"] is True
+        assert "gemini-2.5-flash" in st2["available_models"]
+        assert "gemini-2.5-pro" in st2["available_models"]
 
         with patch("app.services.llm_gemini._call_gemini", return_value=refine_json):
             r_resp = client.post(
@@ -337,9 +339,11 @@ def test_gemini_status_refine_and_autofix_mocked() -> None:
                     "script": "library(tidyverse)",
                     "instruction": "Stratify by treatment_arm",
                     "dataset": prof,
+                    "model": "gemini-2.5-pro",
                 },
             )
             assert r_resp.status_code == 200, r_resp.text
+            assert r_resp.json()["model"] == "gemini-2.5-pro"
             assert "Stratified" in r_resp.json()["updated_script"]
 
         with patch("app.services.llm_gemini._call_gemini", return_value=fix_json):
@@ -350,9 +354,11 @@ def test_gemini_status_refine_and_autofix_mocked() -> None:
                     "stderr": "RUNTIME_ERROR: could not find function 'read_csv'",
                     "error_summary": "RUNTIME_ERROR: could not find function 'read_csv'",
                     "dataset": prof,
+                    "model": "gemini-2.5-pro",
                 },
             )
             assert f_resp.status_code == 200, f_resp.text
+            assert f_resp.json()["model"] == "gemini-2.5-pro"
             assert "readr::read_csv" in f_resp.json()["fixed_script"]
 
 
