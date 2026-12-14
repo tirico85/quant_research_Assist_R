@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from "react";
 
 const STEPS = [
-  "1. Dataset",
-  "2. Objectives & Protocol",
-  "3. Variable Roles",
-  "4. Follow-Up Q&A",
-  "5. R Code Studio",
+  { num: 1, title: "Dataset", hint: "Upload & profile" },
+  { num: 2, title: "Objectives", hint: "Goals & protocol" },
+  { num: 3, title: "Variables", hint: "Assign roles" },
+  { num: 4, title: "Follow-Up Q&A", hint: "Method choices" },
+  { num: 5, title: "R Code Studio", hint: "Review & export" },
+];
+
+const CODE_TABS = [
+  { key: "management_r", label: "1. Data Management", file: "01_data_management.R" },
+  { key: "univariate_r", label: "2. Univariate & Plots", file: "02_univariate_descriptives.R" },
+  { key: "bivariate_r", label: "3. Bivariate & Plots", file: "03_bivariate_inferential.R" },
+  { key: "multivariate_r", label: "4. Multivariate & Diagnostics", file: "04_multivariate_models.R" },
+  { key: "full_script_r", label: "Full Script (.R)", file: "quantr_full_analysis.R" },
 ];
 
 const SCALES = ["continuous", "binary", "nominal", "ordinal", "count", "date", "id"];
@@ -27,6 +35,8 @@ const DESIGNS = [
   { value: "longitudinal_clustered", label: "Longitudinal / Clustered" },
   { value: "survival", label: "Survival / Time-to-Event" },
 ];
+
+const FORMAT_TAGS = [".csv", ".tsv", ".xlsx", ".sav (SPSS)", ".dta (Stata)", ".sas7bdat", ".parquet", ".json"];
 
 export default function App() {
   const [step, setStep] = useState(0);
@@ -65,6 +75,7 @@ export default function App() {
   const [questions, setQuestions] = useState([]);
   const [codeResult, setCodeResult] = useState(null);
   const [activeTab, setActiveTab] = useState("management_r");
+  const [copied, setCopied] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
   const [llmStatus, setLlmStatus] = useState(null);
@@ -141,9 +152,12 @@ export default function App() {
       setActiveStudyId(data.id);
       setStudyTitle(data.title);
       setDataset(data.dataset);
+      setSelectedSheet(data.dataset?.selected_sheet || data.dataset?.sheet_names?.[0] || "");
       setRawFile(null);
       setObjectives(data.objectives || { general: "", specific: [""] });
-      setProtocol(data.protocol || { file_name: "", text: "", inclusion_criteria: "", primary_hypothesis: "" });
+      setProtocol(
+        data.protocol || { file_name: "", text: "", inclusion_criteria: "", primary_hypothesis: "" }
+      );
       if (data.preferences) setPreferences(data.preferences);
       if (data.options) setOptions(data.options);
       setCodeResult(data.code_result || null);
@@ -265,7 +279,6 @@ export default function App() {
     setNotice("");
     if (sheetName) setSelectedSheet(sheetName);
     try {
-      // Keep a stable in-memory copy so switching worksheets re-uploads reliably across browsers
       const buffer = await file.arrayBuffer();
       const stableFile = new File([buffer], file.name, {
         type: file.type || "application/octet-stream",
@@ -401,32 +414,67 @@ export default function App() {
     URL.revokeObjectURL(url);
   }
 
+  async function copyActiveCode() {
+    const text = codeResult?.[activeTab] || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Unable to access clipboard — please copy from the code block.");
+    }
+  }
+
   const activeVars = dataset?.variables?.filter((v) => v.include) || [];
   const deps = activeVars.filter((v) => v.role === "dependent");
   const inds = activeVars.filter((v) => v.role === "independent");
   const covs = activeVars.filter((v) => v.role === "covariate");
+  const missingVarCount = dataset?.variables?.filter((v) => v.missing_pct > 0).length || 0;
+
+  const activeTabMeta = CODE_TABS.find((t) => t.key === activeTab) || CODE_TABS[0];
+  const activeCodeText = loading
+    ? "# Generating reproducible R code..."
+    : codeResult?.[activeTab] || "# Upload a dataset and assign variables to generate R code.";
+  const lineCount = activeCodeText.split("\n").length;
+
+  const formulaPreview =
+    deps.length && inds.length
+      ? `${deps[0].clean_name} ~ ${[...inds, ...covs].map((v) => v.clean_name).join(" + ")}`
+      : "";
 
   return (
     <div className="app-shell">
+      {/* Top Header */}
       <header className="topbar">
-        <div className="brand">
-          <h1>
-            QuantR Studio <span className="badge">FastAPI + React</span>
-            {llmStatus && (
-              <span className="badge">
-                {llmStatus.configured ? "Gemini: connected" : "Gemini: offline"}
-              </span>
-            )}
-          </h1>
-          <p>Multi-format quantitative research profiler &amp; reproducible R code generator</p>
+        <div className="brand-wrap">
+          <div className="brand-logo" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 19c3.5 0 4.5-13 9-13s5.5 13 9 13" />
+              <line x1="3" y1="19" x2="21" y2="19" />
+            </svg>
+          </div>
+          <div className="brand">
+            <h1>
+              QuantR Studio
+              {llmStatus && (
+                <span className={`status-pill ${llmStatus.configured ? "online" : ""}`}>
+                  <span className="status-dot" />
+                  {llmStatus.configured ? "Gemini Connected" : "Gemini Offline"}
+                </span>
+              )}
+            </h1>
+            <p>Quantitative research profiler, statistical decision guide &amp; reproducible R studio</p>
+          </div>
         </div>
+
         <div className="row-inline">
           <select
             id="gemini-model-select"
             aria-label="Gemini model"
             value={selectedModel}
             onChange={(e) => setSelectedModel(e.target.value)}
-            style={{ width: "auto", minWidth: 210 }}
+            style={{ width: "auto", minWidth: 215 }}
           >
             {(llmStatus?.available_models?.length
               ? llmStatus.available_models
@@ -441,25 +489,18 @@ export default function App() {
               </option>
             ))}
           </select>
-          {dataset && (
-            <>
-              <span className="chip">{dataset.file_name}</span>
-              <span className="chip">
-                {dataset.row_count} rows × {dataset.column_count} cols
-              </span>
-            </>
-          )}
         </div>
       </header>
 
-      <section className="banner" aria-label="Saved studies toolbar" style={{ flexWrap: "wrap" }}>
+      {/* Saved Studies Bar */}
+      <section className="study-bar" aria-label="Saved studies toolbar">
         <div className="row-inline" style={{ flex: 1, minWidth: 240 }}>
           <input
             type="text"
             aria-label="Study title"
             value={studyTitle}
             onChange={(e) => setStudyTitle(e.target.value)}
-            placeholder="Study title..."
+            placeholder="Name your study..."
             style={{ maxWidth: 260 }}
           />
           <button
@@ -473,7 +514,7 @@ export default function App() {
           {activeStudyId && (
             <button
               type="button"
-              className="btn"
+              className="btn btn-subtle"
               disabled={savingStudy}
               onClick={deleteCurrentStudy}
             >
@@ -486,11 +527,11 @@ export default function App() {
             aria-label="Load saved study"
             value={activeStudyId || ""}
             onChange={(e) => loadSavedStudy(e.target.value)}
-            style={{ minWidth: 220 }}
+            style={{ minWidth: 230 }}
           >
             <option value="">
               {savedStudies.length
-                ? `Load saved study (${savedStudies.length})...`
+                ? `Open saved study (${savedStudies.length})...`
                 : "No saved studies yet"}
             </option>
             {savedStudies.map((s) => (
@@ -502,17 +543,26 @@ export default function App() {
         </div>
       </section>
 
+      {/* Numbered Progress Stepper */}
       <nav className="stepper" aria-label="Workflow steps">
-        {STEPS.map((label, idx) => (
-          <button
-            key={label}
-            type="button"
-            className={`step-btn ${step === idx ? "active" : ""}`}
-            onClick={() => goToStep(idx)}
-          >
-            {label}
-          </button>
-        ))}
+        {STEPS.map((s, idx) => {
+          const isActive = step === idx;
+          const isDone = idx < step;
+          return (
+            <button
+              key={s.title}
+              type="button"
+              className={`step-btn ${isActive ? "active" : isDone ? "completed" : ""}`}
+              onClick={() => goToStep(idx)}
+            >
+              <span className="step-num">{isDone ? "✓" : s.num}</span>
+              <span>
+                <div style={{ fontWeight: 600, lineHeight: 1.2 }}>{s.title}</div>
+                <div style={{ fontSize: "0.73rem", opacity: isActive ? 0.85 : 0.7 }}>{s.hint}</div>
+              </span>
+            </button>
+          );
+        })}
       </nav>
 
       {error && (
@@ -525,7 +575,7 @@ export default function App() {
       )}
 
       {notice && !error && (
-        <div className="banner">
+        <div className="banner success">
           <span>{notice}</span>
           <button type="button" className="btn" onClick={() => setNotice("")}>
             Dismiss
@@ -536,10 +586,9 @@ export default function App() {
       {/* STEP 0: DATASET */}
       {step === 0 && (
         <div className="card">
-          <h2>1. Upload Database (Any Format)</h2>
+          <h2>1. Upload &amp; Profile Your Database</h2>
           <p className="subtitle">
-            Parsed server-side via FastAPI: CSV, TSV, Excel (.xlsx/.xls), SPSS (.sav), Stata (.dta),
-            SAS (.sas7bdat/.xpt), Parquet, and JSON — preserving SPSS/Stata variable &amp; value labels.
+            Upload any standard research dataset. Variable types, SPSS/Stata labels, and missingness are profiled automatically.
           </p>
 
           <label className="dropzone">
@@ -553,17 +602,50 @@ export default function App() {
                 uploadDataset(picked);
               }}
             />
-            <strong>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <strong style={{ fontSize: "0.94rem" }}>
               {loading
                 ? "Profiling dataset..."
                 : dataset
                 ? `Replace dataset (${dataset.file_name})`
-                : "Click to upload a dataset (.csv, .xlsx, .sav, .dta, .sas7bdat, .parquet, .json)"}
+                : "Click to choose a research dataset"}
             </strong>
+            <div className="format-tags">
+              {FORMAT_TAGS.map((tag) => (
+                <span key={tag} className="format-tag">
+                  {tag}
+                </span>
+              ))}
+            </div>
           </label>
 
+          {dataset && (
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Observations</div>
+                <div className="kpi-value">{dataset.row_count.toLocaleString()}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Variables</div>
+                <div className="kpi-value">{dataset.column_count}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Format</div>
+                <div className="kpi-value">{dataset.format.toUpperCase()}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Vars w/ Missing</div>
+                <div className="kpi-value">{missingVarCount}</div>
+              </div>
+            </div>
+          )}
+
           {dataset?.sheet_names?.length > 1 && (
-            <div className="field" style={{ marginTop: 14, maxWidth: 320 }}>
+            <div className="field" style={{ marginTop: 16, maxWidth: 340 }}>
               <label htmlFor="sheet-select">
                 Excel Worksheet ({dataset.sheet_names.length} tabs detected)
                 {loading ? " — loading tab..." : ""}
@@ -600,12 +682,12 @@ export default function App() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Use</th>
+                      <th>Include</th>
                       <th>Variable</th>
                       <th>Label</th>
-                      <th>Scale</th>
+                      <th>Measurement Scale</th>
                       <th>Missing %</th>
-                      <th>Summary</th>
+                      <th>Distribution / Levels</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -618,8 +700,10 @@ export default function App() {
                             onChange={(e) => updateVariable(i, { include: e.target.checked })}
                           />
                         </td>
-                        <td className="mono">{v.name}</td>
-                        <td>{v.label || "—"}</td>
+                        <td className="mono" style={{ fontWeight: 600 }}>
+                          {v.name}
+                        </td>
+                        <td style={{ color: "var(--text-muted)" }}>{v.label || "—"}</td>
                         <td>
                           <select
                             value={v.scale}
@@ -632,8 +716,15 @@ export default function App() {
                             ))}
                           </select>
                         </td>
-                        <td>{v.missing_pct}%</td>
-                        <td>{v.summary}</td>
+                        <td
+                          style={{
+                            fontWeight: v.missing_pct > 5 ? 600 : 400,
+                            color: v.missing_pct > 5 ? "var(--warn-text)" : "var(--text-muted)",
+                          }}
+                        >
+                          {v.missing_pct}%
+                        </td>
+                        <td style={{ color: "var(--text-secondary)" }}>{v.summary}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -649,7 +740,9 @@ export default function App() {
         <div className="grid-2">
           <section className="card">
             <h2>2. Research Objectives</h2>
-            <p className="subtitle">Define your general objective and itemized specific objectives.</p>
+            <p className="subtitle">
+              Your general and specific objectives guide test selection and document your R scripts.
+            </p>
 
             <div className="field">
               <label htmlFor="gen-obj">General Objective</label>
@@ -667,19 +760,17 @@ export default function App() {
                 <label>Specific Objectives</label>
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-subtle"
                   onClick={() =>
                     setObjectives({ ...objectives, specific: [...objectives.specific, ""] })
                   }
                 >
-                  + Add Specific Objective
+                  + Add Objective
                 </button>
               </div>
               {objectives.specific.map((so, idx) => (
                 <div key={idx} className="row-inline" style={{ marginTop: 6 }}>
-                  <span className="mono" style={{ width: 34 }}>
-                    SO{idx + 1}
-                  </span>
+                  <span className="chip primary">SO{idx + 1}</span>
                   <input
                     type="text"
                     value={so}
@@ -697,12 +788,12 @@ export default function App() {
           </section>
 
           <section className="card">
-            <div className="row-inline" style={{ justifyContent: "space-between" }}>
+            <div className="row-inline" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
               <div>
                 <h2>Study Protocol (Optional)</h2>
-                <p className="subtitle">Upload PDF, DOCX, TXT, or MD — extracted automatically via FastAPI.</p>
+                <p className="subtitle">Upload PDF, DOCX, TXT, or MD — extracted automatically.</p>
               </div>
-              <label className="btn">
+              <label className="btn btn-subtle">
                 Upload PDF / DOCX
                 <input
                   type="file"
@@ -714,12 +805,12 @@ export default function App() {
             </div>
 
             <div className="field">
-              <label htmlFor="prot-text">Protocol Text</label>
+              <label htmlFor="prot-text">Protocol Excerpt / Methods</label>
               <textarea
                 id="prot-text"
                 rows={5}
                 value={protocol.text}
-                placeholder="Extracted protocol text or pasted methods summary..."
+                placeholder="Extracted protocol text or pasted study methods..."
                 onChange={(e) => setProtocol({ ...protocol, text: e.target.value })}
               />
             </div>
@@ -742,7 +833,7 @@ export default function App() {
                 id="prot-hyp"
                 type="text"
                 value={protocol.primary_hypothesis}
-                placeholder="Optional primary hypothesis..."
+                placeholder="Optional primary research hypothesis..."
                 onChange={(e) => setProtocol({ ...protocol, primary_hypothesis: e.target.value })}
               />
             </div>
@@ -755,32 +846,62 @@ export default function App() {
         <div className="card">
           <h2>3. Assign Independent, Dependent &amp; Covariate Roles</h2>
           <p className="subtitle">
-            Map each variable's analytical role so QuantR Studio selects valid bivariate tests and multivariate models.
+            Map your outcomes, predictors, and confounders to automatically select valid inferential tests and models.
           </p>
 
-          <div className="grid-3" style={{ marginBottom: 16 }}>
-            <div className="card" style={{ padding: 12 }}>
-              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Dependent (Outcomes)</div>
-              <div className="pill-group" style={{ marginTop: 6 }}>
-                {deps.length ? deps.map((v) => <span key={v.name} className="chip primary">{v.name}</span>) : <span>Select at least 1</span>}
+          <div className="grid-3" style={{ marginBottom: 14 }}>
+            <div className="kpi-card">
+              <div className="kpi-label">Dependent (Outcomes)</div>
+              <div className="pill-group" style={{ marginTop: 8 }}>
+                {deps.length ? (
+                  deps.map((v) => (
+                    <span key={v.name} className="chip primary">
+                      {v.name}
+                    </span>
+                  ))
+                ) : (
+                  <span style={{ fontSize: "0.8rem", color: "var(--warn-text)" }}>Select at least 1</span>
+                )}
               </div>
             </div>
-            <div className="card" style={{ padding: 12 }}>
-              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Independent (Predictors)</div>
-              <div className="pill-group" style={{ marginTop: 6 }}>
-                {inds.length ? inds.map((v) => <span key={v.name} className="chip">{v.name}</span>) : <span>Select at least 1</span>}
+            <div className="kpi-card">
+              <div className="kpi-label">Independent (Predictors)</div>
+              <div className="pill-group" style={{ marginTop: 8 }}>
+                {inds.length ? (
+                  inds.map((v) => (
+                    <span key={v.name} className="chip teal">
+                      {v.name}
+                    </span>
+                  ))
+                ) : (
+                  <span style={{ fontSize: "0.8rem", color: "var(--warn-text)" }}>Select at least 1</span>
+                )}
               </div>
             </div>
-            <div className="card" style={{ padding: 12 }}>
-              <div style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Covariates</div>
-              <div className="pill-group" style={{ marginTop: 6 }}>
-                {covs.length ? covs.map((v) => <span key={v.name} className="chip">{v.name}</span>) : <span>Optional</span>}
+            <div className="kpi-card">
+              <div className="kpi-label">Covariates / Confounders</div>
+              <div className="pill-group" style={{ marginTop: 8 }}>
+                {covs.length ? (
+                  covs.map((v) => (
+                    <span key={v.name} className="chip">
+                      {v.name}
+                    </span>
+                  ))
+                ) : (
+                  <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Optional</span>
+                )}
               </div>
             </div>
           </div>
 
+          {formulaPreview && (
+            <div className="formula-box">
+              Primary model formula preview: <code>{formulaPreview}</code>
+            </div>
+          )}
+
           {!dataset ? (
-            <p>Upload a dataset in Step 1 first.</p>
+            <p style={{ color: "var(--text-muted)" }}>Upload a dataset in Step 1 first.</p>
           ) : (
             <div className="table-wrap">
               <table>
@@ -788,15 +909,17 @@ export default function App() {
                   <tr>
                     <th>Variable</th>
                     <th>Scale</th>
-                    <th>Role</th>
-                    <th>Reference Category</th>
+                    <th>Analytical Role</th>
+                    <th>Reference Level</th>
                   </tr>
                 </thead>
                 <tbody>
                   {dataset.variables.map((v, i) =>
                     !v.include ? null : (
                       <tr key={v.name}>
-                        <td className="mono">{v.name}</td>
+                        <td className="mono" style={{ fontWeight: 600 }}>
+                          {v.name}
+                        </td>
                         <td>{v.scale}</td>
                         <td>
                           <select
@@ -815,7 +938,7 @@ export default function App() {
                             <input
                               type="text"
                               value={v.ref_level}
-                              placeholder="Reference level"
+                              placeholder="Reference category"
                               onChange={(e) => updateVariable(i, { ref_level: e.target.value })}
                             />
                           ) : (
@@ -837,19 +960,20 @@ export default function App() {
         <div className="card">
           <h2>4. Context-Aware Follow-Up Questions</h2>
           <p className="subtitle">
-            Confirm methodological decisions before generating your 4-module R analysis suite.
+            Confirm methodological assumptions and custom variable transformations before generating R code.
           </p>
 
           {questions.length > 0 && (
-            <div style={{ marginBottom: 18 }}>
+            <div style={{ marginBottom: 18, display: "flex", flexDirection: "column", gap: 8 }}>
               {questions.map((q) => (
-                <div key={q.id} className="banner" style={{ marginBottom: 8, alignItems: "flex-start" }}>
+                <div key={q.id} className="decision-card">
                   <div>
-                    <strong>{q.category}:</strong> {q.question}
-                    <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: 2 }}>
-                      {q.rationale}
-                    </div>
+                    <span className="chip primary" style={{ marginRight: 8 }}>
+                      {q.category}
+                    </span>
+                    <strong>{q.question}</strong>
                   </div>
+                  <div style={{ color: "var(--text-muted)", marginTop: 4 }}>{q.rationale}</div>
                 </div>
               ))}
             </div>
@@ -915,7 +1039,7 @@ export default function App() {
               <label>Custom Data Management Rules (dplyr::mutate)</label>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-subtle"
                 onClick={() =>
                   setPreferences({
                     ...preferences,
@@ -961,18 +1085,18 @@ export default function App() {
       {/* STEP 4: R CODE STUDIO */}
       {step === 4 && (
         <div className="card">
-          <div className="row-inline" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+          <div className="row-inline" style={{ justifyContent: "space-between", marginBottom: 14 }}>
             <div>
-              <h2>5. Generated R Analysis Suite</h2>
+              <h2>5. Reproducible R Code Studio</h2>
               <p className="subtitle" style={{ marginBottom: 0 }}>
-                Modular, reproducible R scripts across all four analytical stages.
+                Publication-ready data management, univariate/bivariate graphics, inferential tests, and multivariate models.
               </p>
             </div>
             {codeResult && (
               <div className="row-inline">
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-subtle"
                   disabled={verifying}
                   onClick={() => verifyInSandbox("syntax")}
                 >
@@ -980,7 +1104,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-subtle"
                   disabled={verifying}
                   onClick={() => verifyInSandbox("execute")}
                 >
@@ -1004,9 +1128,32 @@ export default function App() {
             )}
           </div>
 
+          {codeResult?.multivariate_decisions?.length > 0 && (
+            <div className="grid-2" style={{ marginBottom: 14 }}>
+              {codeResult.multivariate_decisions.map((md) => (
+                <div key={md.outcome} className="decision-card">
+                  <div className="row-inline" style={{ justifyContent: "space-between" }}>
+                    <span className="chip primary">{md.outcome}</span>
+                    <span style={{ color: "var(--text-muted)", fontSize: "0.76rem" }}>{md.scale}</span>
+                  </div>
+                  <div style={{ fontWeight: 700, marginTop: 6 }}>{md.model_name}</div>
+                  <div style={{ color: "var(--text-muted)", fontSize: "0.78rem", marginTop: 2 }}>
+                    {md.metric} · {md.diagnostics}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {verifyResult && (
             <div
-              className={`banner ${verifyResult.ok ? "" : verifyResult.status === "worker_unavailable" ? "warn" : "error"}`}
+              className={`banner ${
+                verifyResult.ok
+                  ? "success"
+                  : verifyResult.status === "worker_unavailable"
+                  ? "warn"
+                  : "error"
+              }`}
               style={{ marginBottom: 14, flexDirection: "column", alignItems: "stretch" }}
             >
               <div className="row-inline" style={{ justifyContent: "space-between" }}>
@@ -1036,7 +1183,7 @@ export default function App() {
                 </div>
               )}
               {(verifyResult.stdout || verifyResult.stderr) && (
-                <pre className="code-panel" style={{ marginTop: 8, maxHeight: 220 }}>
+                <pre className="code-panel" style={{ marginTop: 8, maxHeight: 220, borderRadius: 8 }}>
                   {[verifyResult.stdout, verifyResult.stderr].filter(Boolean).join("\n")}
                 </pre>
               )}
@@ -1072,12 +1219,12 @@ export default function App() {
 
           <div className="row-inline" style={{ marginBottom: 14 }}>
             {[
-              ["include_plots", "ggplot2 visuals"],
+              ["include_plots", "Publication ggplot2 graphics"],
               ["robust_se", "Robust SEs (HC3)"],
               ["interaction_term", "Interaction term"],
               ["theme_minimal", "theme_minimal()"],
             ].map(([key, label]) => (
-              <label key={key} className="row-inline" style={{ gap: 5, fontSize: "0.82rem" }}>
+              <label key={key} className="row-inline" style={{ gap: 6, fontSize: "0.82rem", cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={options[key]}
@@ -1093,29 +1240,29 @@ export default function App() {
           </div>
 
           <div className="tabs">
-            {[
-              ["management_r", "1. Data Management"],
-              ["univariate_r", "2. Univariate Descriptives"],
-              ["bivariate_r", "3. Bivariate & Inferential"],
-              ["multivariate_r", "4. Multivariate Models"],
-              ["full_script_r", "Full Script (.R)"],
-            ].map(([key, label]) => (
+            {CODE_TABS.map((t) => (
               <button
-                key={key}
+                key={t.key}
                 type="button"
-                className={`step-btn ${activeTab === key ? "active" : ""}`}
-                onClick={() => setActiveTab(key)}
+                className={`tab-btn ${activeTab === t.key ? "active" : ""}`}
+                onClick={() => setActiveTab(t.key)}
               >
-                {label}
+                {t.label}
               </button>
             ))}
           </div>
 
-          <pre className="code-panel">
-            {loading
-              ? "# Generating R code..."
-              : codeResult?.[activeTab] || "# Upload a dataset and assign variables to generate R code."}
-          </pre>
+          <div className="code-shell">
+            <div className="code-header">
+              <span className="mono">
+                {activeTabMeta.file} · {lineCount} lines
+              </span>
+              <button type="button" className="btn-copy" onClick={copyActiveCode}>
+                {copied ? "✓ Copied!" : "Copy Code"}
+              </button>
+            </div>
+            <pre className="code-panel">{activeCodeText}</pre>
+          </div>
         </div>
       )}
 
@@ -1126,9 +1273,9 @@ export default function App() {
           disabled={step === 0}
           onClick={() => goToStep(step - 1)}
         >
-          Previous
+          ← Previous
         </button>
-        <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+        <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
           {deps.length} outcome(s) · {inds.length} predictor(s) · {covs.length} covariate(s)
         </span>
         <button
@@ -1137,7 +1284,7 @@ export default function App() {
           disabled={step === STEPS.length - 1}
           onClick={() => goToStep(step + 1)}
         >
-          {step === 3 ? "Generate R Suite" : "Next Step"}
+          {step === 3 ? "Generate R Suite →" : "Next Step →"}
         </button>
       </footer>
     </div>

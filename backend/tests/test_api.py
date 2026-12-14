@@ -231,9 +231,15 @@ def test_questions_and_r_code_generation() -> None:
     assert "readr::read_csv" in cdata["management_r"]
     assert "mice::mice" in cdata["management_r"]
     assert "gtsummary::tbl_summary" in cdata["univariate_r"]
+    assert "stat_qq" in cdata["univariate_r"]
+    assert "p_uni_cat" in cdata["univariate_r"]
     assert "rstatix::" in cdata["bivariate_r"]
+    assert "geom_violin" in cdata["bivariate_r"]
+    assert "p_cor_heat" in cdata["bivariate_r"]
     assert "stats::lm(followup_sbp" in cdata["multivariate_r"]
     assert "stats::glm(sbp_controlled" in cdata["multivariate_r"]
+    assert "performance::check_model" in cdata["multivariate_r"]
+    assert "pROC::ggroc" in cdata["multivariate_r"]
     assert "format: html" in cdata["quarto_qmd"]
 
 
